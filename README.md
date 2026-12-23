@@ -17,6 +17,7 @@ kernel-overlay/
 ├── Documentation/devicetree/bindings/display/panel/novatek,nt36523.yaml
 ├── drivers/gpu/drm/Makefile
 ├── drivers/gpu/drm/drm_notifier.c
+├── drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c  # dual-LM core clock sizing
 ├── drivers/gpu/drm/msm/disp/dpu1/...            # active-CTL and SSPP changes
 ├── drivers/gpu/drm/msm/dsi/dsi_host.c           # D-PHY soft reset on enable
 ├── drivers/gpu/drm/msm/dsi/dsi_manager.c
@@ -45,3 +46,8 @@ config/nabu-display.config
 - `dsi_host.c` adds the D-PHY software reset (`DSI_PHY_SW_RESET`, `0x012c`) that the
   vendor driver performs on every display enable (`dsi_ctrl_hw_cmn_phy_sw_reset`);
   mainline only resets the DSI controller.  Also a built-in `msm` file.
+- `dpu_core_perf.c` divides the mode pixel rate by the number of active layer
+  mixers when sizing the MDP core clock.  The dual-DSI panel uses two mixers in
+  parallel, so a 1600x2560@120 mode only needs one 800-pixel slice per mixer;
+  without this the driver requested ~556 MHz, above the SM8150's 460 MHz OPP
+  ceiling, and was simply clamped there.
