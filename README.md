@@ -18,6 +18,8 @@ kernel-overlay/
 ├── drivers/gpu/drm/Makefile
 ├── drivers/gpu/drm/drm_notifier.c
 ├── drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c  # dual-LM core clock sizing
+├── drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c    # per-LM plane split threshold
+├── drivers/gpu/drm/msm/msm_gpu_devfreq.c        # 10ms GPU devfreq polling
 ├── drivers/gpu/drm/msm/disp/dpu1/...            # active-CTL and SSPP changes
 ├── drivers/gpu/drm/msm/dsi/dsi_host.c           # D-PHY soft reset on enable
 ├── drivers/gpu/drm/msm/dsi/dsi_manager.c
@@ -51,3 +53,11 @@ config/nabu-display.config
   parallel, so a 1600x2560@120 mode only needs one 800-pixel slice per mixer;
   without this the driver requested ~556 MHz, above the SM8150's 460 MHz OPP
   ceiling, and was simply clamped there.
+- `dpu_plane.c` scales the plane-split clock threshold by the number of
+  active layer mixers.  With the old global 460MHz threshold, medium-width
+  planes (about 1200-1400px) stayed on one pipe and pulled the MDP clock back
+  up to 460MHz; splitting them keeps the whole desktop at the 300MHz OPP.
+- `msm_gpu_devfreq.c` lowers the `simple_ondemand` polling interval from 50ms
+  to 10ms.  At 120Hz the old 50ms sample spans six frames and made the first
+  frames of scrolling feel laggy.  Measured on battery with the screen on, idle
+  power was unchanged (~2.12W at 50ms vs ~2.10W at 10ms, within noise).
