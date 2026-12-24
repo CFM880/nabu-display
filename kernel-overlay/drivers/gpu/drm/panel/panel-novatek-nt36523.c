@@ -57,6 +57,44 @@ static inline struct panel_info *to_panel_info(struct drm_panel *panel)
 	return container_of(panel, struct panel_info, panel);
 }
 
+/* Provided by the MSM DSI host (exported for the panel module). */
+extern int msm_dsi_host_get_vrefresh(struct mipi_dsi_host *host);
+
+/*
+ * The nabu panel is a TDDI part: the touch controller runs its scan clock
+ * from the display timing and must be told which refresh rate the panel is
+ * using.  Byte values come from the stock dtbo (120Hz: 0x0d, 60Hz: 0x0c):
+ * enter page 0x2a, write reg 0x23, restore page 0x10.  Without this the
+ * touch firmware watchdog trips after a mode change (0xfd storm and
+ * "Recover for fw reset"), leaving touch dead.
+ */
+static void nabu_sync_pen_rate(struct panel_info *pinfo, u32 fps)
+{
+	struct mipi_dsi_device *dsi0 = pinfo->dsi[0];
+	struct mipi_dsi_device *dsi1 = pinfo->dsi[1];
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = NULL };
+	u8 page[2] = { 0xff, 0x2a };
+	u8 rate[2] = { 0x23, (fps == 60) ? 0x0c : 0x0d };
+	u8 restore[2] = { 0xff, 0x10 };
+
+	if (!dsi0 || !dsi1)
+		return;
+
+	mipi_dsi_dual_dcs_write_buffer_multi(&dsi_ctx, dsi0, dsi1, page,
+					     ARRAY_SIZE(page));
+	mipi_dsi_dual_dcs_write_buffer_multi(&dsi_ctx, dsi0, dsi1, rate,
+					     ARRAY_SIZE(rate));
+	usleep_range(1000, 1100);
+	mipi_dsi_dual_dcs_write_buffer_multi(&dsi_ctx, dsi0, dsi1, restore,
+					     ARRAY_SIZE(restore));
+
+	if (dsi_ctx.accum_err)
+		dev_warn(&dsi0->dev, "sync-pen %u Hz failed: %d\n",
+			 fps, dsi_ctx.accum_err);
+	else
+		dev_info(&dsi0->dev, "sync-pen set for %u Hz\n", fps);
+}
+
 static int elish_boe_init_sequence(struct panel_info *pinfo)
 {
 	struct mipi_dsi_device *dsi0 = pinfo->dsi[0];
@@ -673,7 +711,17 @@ static int nabu_csot_init_sequence(struct panel_info *pinfo)
 	msleep(70);
 	mipi_dsi_dual_dcs_write_seq_multi(&dsi_ctx, dsi0, dsi1, 0x29);
 
-	return 0;
+	/* Vendor re-applies DIMMING 120ms after panel-on; 0x53 defaults to 0x24. */
+	msleep(120);
+	mipi_dsi_dual_dcs_write_seq_multi(&dsi_ctx, dsi0, dsi1, 0x53, 0x2c);
+
+	/*
+	 * The DDIC lost its touch-sync page on the reset/power cycle, so
+	 * restore the rate matching the mode we are being enabled for.
+	 */
+	nabu_sync_pen_rate(pinfo, msm_dsi_host_get_vrefresh(dsi0->host));
+
+	return dsi_ctx.accum_err;
 }
 
 static int j606f_boe_init_sequence(struct panel_info *pinfo)
@@ -1124,6 +1172,24 @@ static const struct drm_display_mode nabu_csot_modes[] = {
 		.vsync_start = 2560 + 26,
 		.vsync_end = 2560 + 26 + 4,
 		.vtotal = 2560 + 26 + 4 + 168,
+	},
+	{
+		/*
+		 * 60Hz power-saving mode.  Keep the 120Hz pixel clock and DSI
+		 * PLL rate (SM8150's DSI PHY minimum VCO is 1GHz, so the link
+		 * cannot be halved) and stretch the vertical front porch to
+		 * halve the frame rate instead.  2758 extra blank lines make
+		 * vtotal exactly 2x and vrefresh 60Hz.
+		 */
+		.clock = (1600 + 88 + 40 + 40) * (2560 + 26 + 4 + 168) * 120 / 1000,
+		.hdisplay = 1600,
+		.hsync_start = 1600 + 88,
+		.hsync_end = 1600 + 88 + 40,
+		.htotal = 1600 + 88 + 40 + 40,
+		.vdisplay = 2560,
+		.vsync_start = 2560 + 26 + 2758,
+		.vsync_end = 2560 + 26 + 2758 + 4,
+		.vtotal = 2560 + 26 + 2758 + 4 + 168,
 	},
 };
 

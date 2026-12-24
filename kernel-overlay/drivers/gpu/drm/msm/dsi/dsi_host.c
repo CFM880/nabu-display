@@ -2569,6 +2569,17 @@ unsigned long msm_dsi_host_get_mode_flags(struct mipi_dsi_host *host)
 	return to_msm_dsi_host(host)->mode_flags;
 }
 
+/* Refresh rate of the mode most recently programmed via set_display_mode(). */
+int msm_dsi_host_get_vrefresh(struct mipi_dsi_host *host)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+
+	if (!msm_host->mode)
+		return 0;
+	return drm_mode_vrefresh(msm_host->mode);
+}
+EXPORT_SYMBOL(msm_dsi_host_get_vrefresh);
+
 void msm_dsi_host_snapshot(struct msm_disp_state *disp_state, struct mipi_dsi_host *host)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);

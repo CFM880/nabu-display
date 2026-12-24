@@ -61,3 +61,12 @@ config/nabu-display.config
   to 10ms.  At 120Hz the old 50ms sample spans six frames and made the first
   frames of scrolling feel laggy.  Measured on battery with the screen on, idle
   power was unchanged (~2.12W at 50ms vs ~2.10W at 10ms, within noise).
+- `panel-novatek-nt36523.c` exposes a second 60Hz mode for nabu: the SM8150 DSI
+  PHY cannot halve its 1GHz-minimum VCO, so the mode keeps the 120Hz pixel
+  clock and doubles vtotal through the vertical front porch.  The 120Hz mode
+  remains the preferred default; 60Hz is selectable for power saving.
+  Because nabu is a TDDI panel, the touch controller runs from the display
+  timing and must be told the new rate over DSI (page 0x2a, reg 0x23: 0x0d
+  for 120Hz, 0x0c for 60Hz); the panel driver re-applies this at the end of
+  every panel init, otherwise the touch firmware watchdog resets after a
+  refresh-rate switch.

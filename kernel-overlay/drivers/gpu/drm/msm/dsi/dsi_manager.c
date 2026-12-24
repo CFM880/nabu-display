@@ -284,7 +284,6 @@ static void dsi_mgr_bridge_pre_enable(struct drm_bridge *bridge)
 	struct mipi_dsi_host *host = msm_dsi->host;
 	bool is_bonded_dsi = IS_BONDED_DSI();
 	int ret;
-	enum drm_notifier_data notifier_data;
 
 	DBG("id=%d", id);
 
@@ -297,9 +296,6 @@ static void dsi_mgr_bridge_pre_enable(struct drm_bridge *bridge)
 		dev_err(&msm_dsi->pdev->dev, "Power on failed: %d\n", ret);
 		return;
 	}
-
-	notifier_data = MI_DRM_BLANK_UNBLANK;
-	mi_drm_notifier_call_chain(MI_DRM_EVENT_BLANK, &notifier_data);
 
 	ret = msm_dsi_host_enable(host);
 	if (ret) {
@@ -344,12 +340,8 @@ static void dsi_mgr_bridge_post_disable(struct drm_bridge *bridge)
 	struct mipi_dsi_host *host = msm_dsi->host;
 	bool is_bonded_dsi = IS_BONDED_DSI();
 	int ret;
-	enum drm_notifier_data notifier_data;
 
 	DBG("id=%d", id);
-
-	notifier_data = MI_DRM_BLANK_POWERDOWN;
-	mi_drm_notifier_call_chain(MI_DRM_EARLY_EVENT_BLANK, &notifier_data);
 
 	/*
 	 * Do nothing with the host if it is slave-DSI in case of bonded DSI.
@@ -453,9 +445,47 @@ static int dsi_mgr_bridge_attach(struct drm_bridge *bridge,
 				 bridge, flags);
 }
 
+/*
+ * The panel is prepared after the DSI bridge's pre_enable() (panel
+ * prepare_prev_first) and unprepared before its post_disable().  The nabu
+ * touch IC shares the panel reset, so the touch unblank/resume - which
+ * reloads its firmware - must run from enable(), after the panel reset and
+ * init sequence.  Doing it in pre_enable() let the panel reset wipe the
+ * firmware that the touch had just reloaded, leaving touch dead after a
+ * 60<->120Hz modeset.  Conversely, suspend from disable() runs before the
+ * panel is unprepared/reset.
+ */
+static void dsi_mgr_bridge_enable(struct drm_bridge *bridge)
+{
+	int id = dsi_mgr_bridge_get_id(bridge);
+	bool is_bonded_dsi = IS_BONDED_DSI();
+	enum drm_notifier_data notifier_data;
+
+	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+		return;
+
+	notifier_data = MI_DRM_BLANK_UNBLANK;
+	mi_drm_notifier_call_chain(MI_DRM_EVENT_BLANK, &notifier_data);
+}
+
+static void dsi_mgr_bridge_disable(struct drm_bridge *bridge)
+{
+	int id = dsi_mgr_bridge_get_id(bridge);
+	bool is_bonded_dsi = IS_BONDED_DSI();
+	enum drm_notifier_data notifier_data;
+
+	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+		return;
+
+	notifier_data = MI_DRM_BLANK_POWERDOWN;
+	mi_drm_notifier_call_chain(MI_DRM_EARLY_EVENT_BLANK, &notifier_data);
+}
+
 static const struct drm_bridge_funcs dsi_mgr_bridge_funcs = {
 	.attach = dsi_mgr_bridge_attach,
 	.pre_enable = dsi_mgr_bridge_pre_enable,
+	.enable = dsi_mgr_bridge_enable,
+	.disable = dsi_mgr_bridge_disable,
 	.post_disable = dsi_mgr_bridge_post_disable,
 	.mode_set = dsi_mgr_bridge_mode_set,
 	.mode_valid = dsi_mgr_bridge_mode_valid,
